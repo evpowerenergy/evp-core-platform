@@ -20,7 +20,7 @@ test("one quotation twice on a log counts once, at the newest amount", () => {
   const won = [{ id: 10, lead_id: 5, sale_id: 1, leads: { platform: "Facebook" } }, { id: 11, lead_id: 5, sale_id: 1, leads: { platform: "Facebook" } }, { id: 12, lead_id: 6, sale_id: 1, leads: { platform: "Line" } }];
   const s = summarize(range, [], won, [qt(10, "QT 1", 100), qt(10, "qt1", "250.25", "2026-12-02T02:00:00"), qt(11, "QT2", 50), qt(99, "QT3", 999)]);
   assert.deepEqual(s.sales, { closed: 2, customers: 1, value: 300.25, quotations: 3 });
-  assert.deepEqual(s.platforms, [{ name: "Facebook", leads: 0, closed: 2, value: 300.25 }]);
+  assert.deepEqual(s.platforms, [{ name: "Facebook", leads: 0, owned: 0, closed: 2, value: 300.25 }]);
 });
 
 test("returns no customer or document identifiers", () => {

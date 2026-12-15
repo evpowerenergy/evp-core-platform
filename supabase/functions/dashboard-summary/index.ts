@@ -1,6 +1,7 @@
 /// <reference path="./deno.d.ts" />
 // @ts-ignore - URL import is supported by Deno runtime
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { executiveDetail } from './executive.ts';
 import { daysOf, isDay, summarize } from './summary.ts';
 
 /**
@@ -54,19 +55,21 @@ Deno.serve(async (req: Request) => {
     const end = `${to}T23:59:59.999`;
     const inRange = (q: any) => q.gte('created_at_thai', start).lte('created_at_thai', end).order('id');
 
-    const [leads, logs, wonLogs, team] = await Promise.all([
-      all((a, b) => inRange(db.from('leads').select('created_at_thai, platform, sale_owner_id, post_sales_owner_id').eq('has_contact_info', true)).range(a, b)),
-      all((a, b) => inRange(db.from('lead_productivity_logs').select('id, leads!inner(id)')).range(a, b)),
+    const [leads, logs, wonLogs, team, closedLogs] = await Promise.all([
+      all((a, b) => inRange(db.from('leads').select('id, created_at_thai, platform, category, region, is_from_ppa_project, sale_owner_id, post_sales_owner_id').eq('has_contact_info', true)).range(a, b)),
+      all((a, b) => inRange(db.from('lead_productivity_logs').select('id, leads!inner(category)')).range(a, b)),
       all((a, b) =>
         inRange(
           db
             .from('lead_productivity_logs')
-            .select('id, lead_id, sale_id, leads!inner(platform)')
+            .select('id, lead_id, sale_id, interested_kw_size, leads!inner(platform, category)')
             .eq('status', 'ปิดการขายแล้ว')
             .or('sale_chance_status.eq.win,and(sale_chance_status.eq.win + สินเชื่อ,credit_approval_status.eq.อนุมัติ)'),
         ).range(a, b),
       ),
       all((a, b) => db.from('sales_team_with_user_info').select('id, name, status').order('id').range(a, b)),
+      // The daily chart on the old page counts every closing log, won or not.
+      all((a, b) => inRange(db.from('lead_productivity_logs').select('id, created_at_thai').eq('status', 'ปิดการขายแล้ว')).range(a, b)),
     ]);
 
     const quotations: any[] = [];
@@ -84,7 +87,8 @@ Deno.serve(async (req: Request) => {
         )),
       );
     }
-    return json({ ...summarize({ from, to }, leads, wonLogs, quotations, team), generatedAt: new Date().toISOString() });
+    const executive = executiveDetail({ from, to }, leads, wonLogs, quotations, logs, closedLogs);
+    return json({ ...summarize({ from, to }, leads, wonLogs, quotations, team), executive, generatedAt: new Date().toISOString() });
   } catch (error: any) {
     // The code only: a Postgres message can quote a customer's row.
     console.error('dashboard-summary failed', error?.code ?? 'unknown');

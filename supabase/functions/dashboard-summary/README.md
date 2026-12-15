@@ -2,6 +2,7 @@
 
 Lead and sales totals, overall and per sales person, for the new CRM's dashboard (evpe-crm, `/dashboard`).
 Read only; returns counts and sums, never a customer's name, phone or lead id.
+`executive` holds what the Executive Dashboard adds: categories, kW, PPA, provinces.
 The rules are the Executive Dashboard's own, so both screens must agree. The old
 sales team page counts closed deals from another table and may differ.
 
@@ -16,4 +17,4 @@ the others than this repo does. Then set on the new CRM:
     LEGACY_DASHBOARD_URL=https://ttfjapfdzrxmbxbarfbn.supabase.co/functions/v1/dashboard-summary
     LEGACY_DASHBOARD_KEY=<the same key>
 
-Test the maths: `node --test summary_test.ts` (Node 22.18+), from this folder.
+Test the maths: `node --test *_test.ts` (Node 22.18+), from this folder.

@@ -22,7 +22,22 @@ export type QuotationRow = {
 
 const NO_PLATFORM = "ไม่ระบุช่องทาง";
 const NO_SELLER = "ไม่ระบุเซลส์";
-const docKey = (n: string | null) => (n ?? "").toLowerCase().replace(/\s+/g, "");
+export const docKey = (n: string | null) => (n ?? "").toLowerCase().replace(/\s+/g, "");
+
+/** One quotation entered twice on a log counts once, at its newest amount. */
+export function quotationsByLog(quotations: QuotationRow[]) {
+  const byLog = new Map<number, Map<string, QuotationRow>>();
+  for (const q of quotations) {
+    const docs = byLog.get(q.productivity_log_id) ?? new Map<string, QuotationRow>();
+    byLog.set(q.productivity_log_id, docs);
+    const seen = docs.get(docKey(q.document_number));
+    if (!seen || (q.created_at_thai ?? "") > (seen.created_at_thai ?? "")) docs.set(docKey(q.document_number), q);
+  }
+  return (logId: number) => {
+    const docs = [...(byLog.get(logId)?.values() ?? [])];
+    return { count: docs.length, amount: docs.reduce((sum, q) => sum + (Number(q.amount) || 0), 0) };
+  };
+}
 
 export function isDay(value: string | null): value is string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -47,10 +62,10 @@ export function summarize(
   team: SellerRow[] = [],
 ) {
   const daily = new Map(daysOf(range.from, range.to).map((d) => [d, 0]));
-  const platforms = new Map<string, { name: string; leads: number; closed: number; value: number }>();
+  const platforms = new Map<string, { name: string; leads: number; owned: number; closed: number; value: number }>();
   const platform = (name: string | null) => {
     const key = name?.trim() || NO_PLATFORM;
-    const row = platforms.get(key) ?? { name: key, leads: 0, closed: 0, value: 0 };
+    const row = platforms.get(key) ?? { name: key, leads: 0, owned: 0, closed: 0, value: 0 };
     platforms.set(key, row);
     return row;
   };
@@ -70,35 +85,31 @@ export function summarize(
     if (l.sale_owner_id || l.post_sales_owner_id) assigned += 1;
     // A lead with both an owner and an after-sales owner counts once for each person.
     for (const id of new Set([l.sale_owner_id, l.post_sales_owner_id])) if (id) seller(id).leads += 1;
-    platform(l.platform).leads += 1;
+    const source = platform(l.platform);
+    source.leads += 1;
+    // The own/partner cards count only leads a sales person holds.
+    if (l.sale_owner_id) source.owned += 1;
     // *_thai already holds Bangkok wall time: its text is read, never converted.
     const day = (l.created_at_thai ?? "").slice(0, 10);
     if (daily.has(day)) daily.set(day, daily.get(day)! + 1);
   }
 
-  const byLog = new Map<number, QuotationRow[]>();
-  for (const q of quotations) byLog.set(q.productivity_log_id, [...(byLog.get(q.productivity_log_id) ?? []), q]);
+  const newestOf = quotationsByLog(quotations);
 
   let closed = 0;
   let value = 0;
   const customers = new Set<number>();
   for (const log of wonLogs) {
-    // One quotation entered twice on a log counts once, at its newest amount.
-    const newest = new Map<string, QuotationRow>();
-    for (const q of byLog.get(log.id) ?? []) {
-      const seen = newest.get(docKey(q.document_number));
-      if (!seen || (q.created_at_thai ?? "") > (seen.created_at_thai ?? "")) newest.set(docKey(q.document_number), q);
-    }
-    if (newest.size === 0) continue;
-    const amount = [...newest.values()].reduce((sum, q) => sum + (Number(q.amount) || 0), 0);
-    closed += newest.size;
+    const { count, amount } = newestOf(log.id);
+    if (count === 0) continue;
+    closed += count;
     value += amount;
     customers.add(log.lead_id);
     const row = platform(log.leads.platform);
-    row.closed += newest.size;
+    row.closed += count;
     row.value += amount;
     const by = seller(log.sale_id);
-    by.closed += newest.size;
+    by.closed += count;
     by.value += amount;
   }
 
