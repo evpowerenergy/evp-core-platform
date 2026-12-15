@@ -1,0 +1,101 @@
+/**
+ * The Executive Dashboard's figures as counts and sums, pure. The rules are the
+ * page's own (ExecutiveDashboard.tsx, getSalesDataInPeriod in salesUtils.ts), so
+ * both screens must agree. No customer detail leaves this file: no name, phone,
+ * LINE ID, lead id or quotation number.
+ */
+export type LeadRow = {
+  created_at_thai: string | null;
+  platform: string | null;
+  sale_owner_id: number | null;
+  post_sales_owner_id: number | null;
+};
+export type LogRow = { id: number };
+export type WonLogRow = { id: number; lead_id: number; leads: { platform: string | null } };
+export type QuotationRow = {
+  productivity_log_id: number;
+  document_number: string | null;
+  amount: number | string | null;
+  created_at_thai: string | null;
+};
+
+const NO_PLATFORM = "ไม่ระบุช่องทาง";
+const docKey = (n: string | null) => (n ?? "").toLowerCase().replace(/\s+/g, "");
+
+export function isDay(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
+}
+
+/** Every day of the range, so a day without leads is a zero and not a gap. */
+export function daysOf(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    days.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+export function summarize(
+  range: { from: string; to: string },
+  leads: LeadRow[],
+  wonLogs: WonLogRow[],
+  quotations: QuotationRow[],
+) {
+  const daily = new Map(daysOf(range.from, range.to).map((d) => [d, 0]));
+  const platforms = new Map<string, { name: string; leads: number; closed: number; value: number }>();
+  const platform = (name: string | null) => {
+    const key = name?.trim() || NO_PLATFORM;
+    const row = platforms.get(key) ?? { name: key, leads: 0, closed: 0, value: 0 };
+    platforms.set(key, row);
+    return row;
+  };
+
+  let assigned = 0;
+  for (const l of leads) {
+    if (l.sale_owner_id || l.post_sales_owner_id) assigned += 1;
+    platform(l.platform).leads += 1;
+    // *_thai already holds Bangkok wall time: its text is read, never converted.
+    const day = (l.created_at_thai ?? "").slice(0, 10);
+    if (daily.has(day)) daily.set(day, daily.get(day)! + 1);
+  }
+
+  const byLog = new Map<number, QuotationRow[]>();
+  for (const q of quotations) byLog.set(q.productivity_log_id, [...(byLog.get(q.productivity_log_id) ?? []), q]);
+
+  let closed = 0;
+  let value = 0;
+  const customers = new Set<number>();
+  for (const log of wonLogs) {
+    // One quotation entered twice on a log counts once, at its newest amount.
+    const newest = new Map<string, QuotationRow>();
+    for (const q of byLog.get(log.id) ?? []) {
+      const seen = newest.get(docKey(q.document_number));
+      if (!seen || (q.created_at_thai ?? "") > (seen.created_at_thai ?? "")) newest.set(docKey(q.document_number), q);
+    }
+    if (newest.size === 0) continue;
+    const amount = [...newest.values()].reduce((sum, q) => sum + (Number(q.amount) || 0), 0);
+    closed += newest.size;
+    value += amount;
+    customers.add(log.lead_id);
+    const row = platform(log.leads.platform);
+    row.closed += newest.size;
+    row.value += amount;
+  }
+
+  return {
+    ...range,
+    leads: { total: leads.length, assigned, unassigned: leads.length - assigned },
+    sales: {
+      closed,
+      customers: customers.size,
+      value: Math.round(value * 100) / 100,
+      quotations: new Set(quotations.map((q) => docKey(q.document_number)).filter(Boolean)).size,
+    },
+    daily: [...daily].map(([day, count]) => ({ day, count })),
+    platforms: [...platforms.values()]
+      .map((p) => ({ ...p, value: Math.round(p.value * 100) / 100 }))
+      .sort((a, b) => b.leads - a.leads || b.value - a.value),
+  };
+}

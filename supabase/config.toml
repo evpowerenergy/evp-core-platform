@@ -270,3 +270,10 @@ entrypoint = "./functions/marketing-facebook-ads-sync/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/marketing-facebook-ads-auto-sync/index.ts"
+
+# No user session: the function checks its own key (DASHBOARD_SUMMARY_KEY).
+[functions.dashboard-summary]
+enabled = true
+verify_jwt = false
+import_map = "./functions/dashboard-summary/deno.json"
+entrypoint = "./functions/dashboard-summary/index.ts"
