@@ -1,8 +1,9 @@
 # dashboard-summary
 
-Lead and sales totals for the new CRM's dashboard (evpe-crm, `/dashboard`).
+Lead and sales totals, overall and per sales person, for the new CRM's dashboard (evpe-crm, `/dashboard`).
 Read only; returns counts and sums, never a customer's name, phone or lead id.
-The rules are the Executive Dashboard's own, so both screens must agree.
+The rules are the Executive Dashboard's own, so both screens must agree. The old
+sales team page counts closed deals from another table and may differ.
 
 Install, once, from the repo root. Use a long random key and keep it out of Git and chat:
 

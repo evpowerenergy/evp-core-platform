@@ -2,7 +2,7 @@
  * The Executive Dashboard's figures as counts and sums, pure. The rules are the
  * page's own (ExecutiveDashboard.tsx, getSalesDataInPeriod in salesUtils.ts), so
  * both screens must agree. No customer detail leaves this file: no name, phone,
- * LINE ID, lead id or quotation number.
+ * LINE ID, lead id or quotation number. Sales staff are named.
  */
 export type LeadRow = {
   created_at_thai: string | null;
@@ -11,7 +11,8 @@ export type LeadRow = {
   post_sales_owner_id: number | null;
 };
 export type LogRow = { id: number };
-export type WonLogRow = { id: number; lead_id: number; leads: { platform: string | null } };
+export type WonLogRow = { id: number; lead_id: number; sale_id: number | null; leads: { platform: string | null } };
+export type SellerRow = { id: number; name: string | null; status: string | null };
 export type QuotationRow = {
   productivity_log_id: number;
   document_number: string | null;
@@ -20,6 +21,7 @@ export type QuotationRow = {
 };
 
 const NO_PLATFORM = "ไม่ระบุช่องทาง";
+const NO_SELLER = "ไม่ระบุเซลส์";
 const docKey = (n: string | null) => (n ?? "").toLowerCase().replace(/\s+/g, "");
 
 export function isDay(value: string | null): value is string {
@@ -42,6 +44,7 @@ export function summarize(
   leads: LeadRow[],
   wonLogs: WonLogRow[],
   quotations: QuotationRow[],
+  team: SellerRow[] = [],
 ) {
   const daily = new Map(daysOf(range.from, range.to).map((d) => [d, 0]));
   const platforms = new Map<string, { name: string; leads: number; closed: number; value: number }>();
@@ -52,9 +55,21 @@ export function summarize(
     return row;
   };
 
+  // Keyed by id: two people may share a name. Active staff show even at zero.
+  const sellers = new Map<number | null, { name: string; leads: number; closed: number; value: number }>();
+  const names = new Map(team.map((m) => [m.id, m.name?.trim() || NO_SELLER]));
+  const seller = (id: number | null) => {
+    const row = sellers.get(id) ?? { name: (id !== null && names.get(id)) || NO_SELLER, leads: 0, closed: 0, value: 0 };
+    sellers.set(id, row);
+    return row;
+  };
+  for (const m of team) if (m.status === "active") seller(m.id);
+
   let assigned = 0;
   for (const l of leads) {
     if (l.sale_owner_id || l.post_sales_owner_id) assigned += 1;
+    // A lead with both an owner and an after-sales owner counts once for each person.
+    for (const id of new Set([l.sale_owner_id, l.post_sales_owner_id])) if (id) seller(id).leads += 1;
     platform(l.platform).leads += 1;
     // *_thai already holds Bangkok wall time: its text is read, never converted.
     const day = (l.created_at_thai ?? "").slice(0, 10);
@@ -82,6 +97,9 @@ export function summarize(
     const row = platform(log.leads.platform);
     row.closed += newest.size;
     row.value += amount;
+    const by = seller(log.sale_id);
+    by.closed += newest.size;
+    by.value += amount;
   }
 
   return {
@@ -97,5 +115,8 @@ export function summarize(
     platforms: [...platforms.values()]
       .map((p) => ({ ...p, value: Math.round(p.value * 100) / 100 }))
       .sort((a, b) => b.leads - a.leads || b.value - a.value),
+    sellers: [...sellers.values()]
+      .map((p) => ({ ...p, value: Math.round(p.value * 100) / 100 }))
+      .sort((a, b) => b.value - a.value || b.closed - a.closed || b.leads - a.leads),
   };
 }
